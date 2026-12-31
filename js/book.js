@@ -153,6 +153,10 @@
     ends = {}; links.forEach(a => {                            // where the ribbon of every menu item ends, on the right
       const p = a.querySelector('.rib .line'), q = p.getPointAtLength(p.getTotalLength()), m = p.getScreenCTM(); ends[a.dataset.go] = [q.x * m.a + m.e, q.y * m.d + m.f];
     });
+    compact = getComputedStyle(burger).display !== 'none';
+    if (compact) {                                             // on a phone the string ends in the lowest line of the menu icon
+      const r = burger.querySelector('svg').getBoundingClientRect(); for (const k in ends) ends[k] = [r.left + r.width * 28 / 30, r.top + r.height * 20 / 24];
+    } else menu(false);
     tip = null; if (!where.offsetWidth) rope();
     if (where.offsetWidth) {                                   // the row of hearts starts under the spine of the book
       const inset = beads.offsetLeft - 34, w = pager.offsetWidth, foot = pager.offsetHeight - beads.offsetTop;
@@ -183,15 +187,20 @@
     const o = p[i], a = p[i - 1] || o, z = p[i + 2] || q;
     return d + ` C${o[0] + (q[0] - a[0]) / 6} ${o[1] + (q[1] - a[1]) / 6} ${q[0] - (z[0] - o[0]) / 6} ${q[1] - (z[1] - o[1]) / 6} ${q[0]} ${q[1]}`;
   }, `M${p[0]}`);
-  let ends = {}, tip = null, run = 0, seenAt = '';
+  let compact = false, ends = {}, tip = null, run = 0, seenAt = '';
   function rise(dt) {
     const want = knot && cam > .8 ? 1 : 0, up = Math.min(0, about.getBoundingClientRect().top - innerHeight);
     run = still ? want : clamp(run + (want ? dt / 1300 : -dt / 350));
     const goal = ends[here === 'home' ? 'stories' : here];
     if (!tip) tip = [...goal]; else { const f = still ? 1 : 1 - Math.exp(-dt / 130); tip = tip.map((v, k) => Math.abs(goal[k] - v) < .2 ? goal[k] : mix(v, goal[k], f)); }
-    const now = run && knot ? [run, up, tip, knot.out].join() : ''; if (now === seenAt) return; seenAt = now;
+    const box = compact && up < -innerHeight * .5 && portrait.getBoundingClientRect(), low = box && box.top - .58 * box.width;   // in About: where the string of the portrait turns away
+    const now = run && knot ? [run, up, tip, knot.out, low].join() : ''; if (now === seenAt) return; seenAt = now;
     if (!now) { climb.style.opacity = 0; return; }
     const [x, y0] = knot.out, y = y0 + up, [ex, ey] = tip, tall = y - ey, phone = W <= 760;
+    if (box && tall < 170) {                                   // a short piece ties the menu icon to that string
+      climb.style.opacity = clamp((low - 100) / 40) * clamp((170 - tall) / 90);
+      weave(smooth([[W - 9, 96], [W - 9, ey + 26], [W - 10, ey + 12], [mix(ex, W - 9, .5), ey + 1.5], [ex, ey]]), 1); return;
+    }
     climb.style.opacity = clamp((tall - 80) / 90); if (tall < 80) return;
     const side = phone ? W - 8 : W - Math.max(34, W * .021), amp = phone ? 4 : Math.min(13, W * .009), pts = [[x, y]];
     if (phone) pts.push([x + 12, y - 16], [side - 3, y - 44]);
@@ -205,9 +214,12 @@
       const py = mix(a, b, i / n), px = side + (i % 2 ? -amp : amp);
       if (curl && i === n >> 1) { for (const [u, v] of [[-4, 24], [-14, -24], [-42, -38], [-60, -10], [-40, 16], [-6, 4]]) pts.push([side + u * curl, py + v * curl]); } else pts.push([px, py]);
     }
-    pts.push([side, b], [mix(ex, side, .72), ey + 9], [mix(ex, side, .3), ey + 7], [ex, ey]);
-    const path = smooth(pts);
-    climb.querySelectorAll('path').forEach(p => { p.setAttribute('d', path); if (p.hasAttribute('pathLength')) p.style.strokeDasharray = `${ease(run)} 2`; });
+    if (compact) pts.push([side, b], [side - 1, ey + 12], [mix(ex, side, .5), ey + 1.5], [ex, ey]);
+    else pts.push([side, b], [mix(ex, side, .72), ey + 9], [mix(ex, side, .3), ey + 7], [ex, ey]);
+    weave(smooth(pts), ease(run));
+  }
+  function weave(path, part) {
+    climb.querySelectorAll('path').forEach(p => { p.setAttribute('d', path); if (p.hasAttribute('pathLength')) p.style.strokeDasharray = `${part} 2`; });
   }
   let drawn = 0;
   function unroll() {                                          // the string goes down with the scroll, and stays
@@ -365,9 +377,10 @@
   const spot = k => Math.round(journey.offsetTop + Z + (hand ? 0 : k * STEP));
   const wanted = () => clamp(hand ? pos : Math.round((scrollY - journey.offsetTop - Z) / STEP), 0, steps - 1);
   const go = k => { pos = clamp(k, 0, steps - 1); scrollTo(0, spot(pos)); };
+  const glide = y => scrollTo({ top: y, behavior: still ? 'auto' : 'smooth' });
   /* one swipe: one page. Before the first page is the desk, after the last one is About */
   function swipe(ahead) {
-    const k = wanted(), glide = y => scrollTo({ top: y, behavior: still ? 'auto' : 'smooth' });   // About slides in, the screen does not turn
+    const k = wanted();
     if (scrollY > spot(0) + STEP * .6 + 2) { glide(ahead ? about.offsetTop : spot(k)); }
     else if (scrollY < journey.offsetTop + Z * .5) { if (ahead) go(0); }
     else if (ahead && k === steps - 1) glide(about.offsetTop);
@@ -453,6 +466,14 @@
   const part3 = () => about.getBoundingClientRect().top < innerHeight * .5;
   function visit(to) {
     const far = part3(), y = to === 'about' ? about.offsetTop : to === 'stories' ? spot(0) : journey.offsetTop;
+    if (hand) {                                                // by touch the screen slides, it does not turn
+      if (to !== 'about') {
+        pos = 0;
+        if (far) { cur = 0; side = 1; drag = flip = fan = null; leafBox.replaceChildren(); casts.forEach(c => { c.style.opacity = 0; }); show(0, 0); draw(); }
+      }
+      if (to === 'about' || far) glide(y); else scrollTo(0, y);
+      return;
+    }
     if (far === (to === 'about')) { scrollTo({ top: y, behavior: far && !still ? 'smooth' : 'auto' }); return; }
     turn(() => {
       scrollTo(0, y);
@@ -463,8 +484,14 @@
   }
   document.addEventListener('click', e => {
     const a = e.target.closest('[data-go]');
-    if (a && !e.ctrlKey && !e.metaKey && !e.shiftKey) { e.preventDefault(); visit(a.dataset.go); }
+    if (a && !e.ctrlKey && !e.metaKey && !e.shiftKey) { e.preventDefault(); menu(false); visit(a.dataset.go); }
   });
+  /* the menu icon of the phone */
+  const burger = $('.burger');
+  function menu(open) { document.body.classList.toggle('menu', open); burger.setAttribute('aria-expanded', open); }
+  burger.onclick = () => menu(!document.body.classList.contains('menu'));
+  document.addEventListener('pointerdown', e => { if (!e.target.closest('.top')) menu(false); });
+  $('.top').addEventListener('focusout', e => { if (e.relatedTarget && !e.relatedTarget.closest('.top')) menu(false); });
   let here = 'home';
   function mark3() {
     const now = part3() ? 'about' : scrollY - journey.offsetTop > Z * .5 ? 'stories' : 'home';
@@ -473,6 +500,7 @@
   }
   addEventListener('scroll', () => { mark3(); unroll(); }, { passive: true });
   addEventListener('keydown', e => {
+    if (e.key === 'Escape' && document.body.classList.contains('menu')) { menu(false); burger.focus(); return; }
     if (cam < .5 || e.altKey || e.ctrlKey || e.metaKey || scrollY > spot(steps - 1) + STEP) return;
     if (e.key === 'ArrowRight') { e.preventDefault(); go(wanted() + 1); }
     if (e.key === 'ArrowLeft') { e.preventDefault(); go(wanted() - 1); }
