@@ -367,10 +367,10 @@
   const go = k => { pos = clamp(k, 0, steps - 1); scrollTo(0, spot(pos)); };
   /* one swipe: one page. Before the first page is the desk, after the last one is About */
   function swipe(ahead) {
-    const k = wanted();
-    if (scrollY > spot(0) + STEP * .6 + 2) { if (ahead) visit('about'); else go(k); }
+    const k = wanted(), glide = y => scrollTo({ top: y, behavior: still ? 'auto' : 'smooth' });   // About slides in, the screen does not turn
+    if (scrollY > spot(0) + STEP * .6 + 2) { glide(ahead ? about.offsetTop : spot(k)); }
     else if (scrollY < journey.offsetTop + Z * .5) { if (ahead) go(0); }
-    else if (ahead && k === steps - 1) visit('about');
+    else if (ahead && k === steps - 1) glide(about.offsetTop);
     else if (!ahead && k === 0) scrollTo(0, journey.offsetTop);
     else go(k + (ahead ? 1 : -1));
   }
