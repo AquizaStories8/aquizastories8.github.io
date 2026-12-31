@@ -84,6 +84,7 @@ body:not(.light) .rib { filter: drop-shadow(2px 4px 0 rgb(20 6 4 / .4)); }
 @keyframes beat { 0%, 40%, 100% { transform: scale(var(--big, 1)); } 12% { transform: scale(calc(var(--big, 1) * 1.22)); } 24% { transform: scale(calc(var(--big, 1) * 1.05)); } }
 
 .sheets { outline: 0; cursor: zoom-in; touch-action: pan-y; }
+.hand :is(.top, .top *, .stage, .stage *) { touch-action: pinch-zoom; }   /* book.js reads the swipes: one swipe, one page */
 .near .sheets { cursor: grab; }
 .drag .sheets { cursor: grabbing; }
 .page { position: absolute; left: 0; top: 0; width: 560px; height: 700px; color: var(--ink); transform-origin: 0 0; user-select: none; -webkit-user-select: none; }
