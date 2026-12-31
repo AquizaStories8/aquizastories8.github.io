@@ -17,6 +17,7 @@
 
   let W, H, solo, Z, STEP, start, views, from, pageW;
   let spreads = [], first = [], steps = 1;        // what is printed, and where each story begins
+  let hand = false, pos = 0;                      // hand: a touch screen. There a swipe turns one page, and pos is the page we are at
   let cam = 0, side = 1, cur = 0, flip = null, fan = null, last = 0;
 
   /* ---------- geometry ---------- */
@@ -124,6 +125,7 @@
   /* ---------- layout ---------- */
   function measure() {
     W = stage.clientWidth; H = stage.clientHeight;
+    hand = matchMedia('(pointer: coarse)').matches; document.documentElement.classList.toggle('hand', hand);
     solo = W <= 760 || (W < 1000 && H > W);
     const s0 = Math.max(W / 1500, H / 1003), hw = W / 2 / s0, hh = H / 2 / s0;
     start = { s: s0, r: 0, x: clamp(solo ? 1080 : 905, hw, 1500 - hw), y: clamp(500, hh, 1003 - hh), oy: 0 };
@@ -138,7 +140,7 @@
     stage.style.setProperty('--text', clamp(17 * PW / pageW, 18, 27).toFixed(1) + 'px');
     build();
     Z = H * .8; STEP = H * .42;
-    journey.style.height = H + Z + STEP * (steps - .4) + 'px';
+    journey.style.height = H + Z + STEP * ((hand ? 1 : steps) - .4) + 'px';
     mark.style.transform = 'none';
     const a = mark.getBoundingClientRect(), b = logo.getBoundingClientRect(), t = stage.getBoundingClientRect();
     from = { k: parseFloat(getComputedStyle(logo).fontSize) / parseFloat(getComputedStyle(mark).fontSize), x: b.left - (a.left - t.left), y: b.top + 8 - (a.top - t.top) };
@@ -358,10 +360,20 @@
     casts[1].style.opacity = right * .75; casts[0].style.opacity = left * .75;
   }
 
-  /* ---------- scroll is the one source of truth ---------- */
-  const spot = k => Math.round(journey.offsetTop + Z + k * STEP);
-  const wanted = () => clamp(Math.round((scrollY - journey.offsetTop - Z) / STEP), 0, steps - 1);
-  const go = k => scrollTo(0, spot(clamp(k, 0, steps - 1)));
+  /* ---------- with a mouse the scroll says which page we see ----------
+     On a touch screen one flick scrolls very far and would turn many pages, so there the scroll only opens the book. */
+  const spot = k => Math.round(journey.offsetTop + Z + (hand ? 0 : k * STEP));
+  const wanted = () => clamp(hand ? pos : Math.round((scrollY - journey.offsetTop - Z) / STEP), 0, steps - 1);
+  const go = k => { pos = clamp(k, 0, steps - 1); scrollTo(0, spot(pos)); };
+  /* one swipe: one page. Before the first page is the desk, after the last one is About */
+  function swipe(ahead) {
+    const k = wanted();
+    if (scrollY > spot(0) + STEP * .6 + 2) { if (ahead) visit('about'); else go(k); }
+    else if (scrollY < journey.offsetTop + Z * .5) { if (ahead) go(0); }
+    else if (ahead && k === steps - 1) visit('about');
+    else if (!ahead && k === 0) scrollTo(0, journey.offsetTop);
+    else go(k + (ahead ? 1 : -1));
+  }
 
   function frame(now) {
     const dt = Math.min(50, now - last); last = now;
@@ -393,16 +405,18 @@
   /* ---------- drag a page, or swipe on a phone ---------- */
   let drag = null, quiet = 0;
   stage.addEventListener('pointerdown', e => {
-    if (e.button || drag || flip || fan || !e.target.closest('.sheets')) return;
-    drag = { id: e.pointerId, x: e.clientX, at: e.timeStamp, on: false };
+    if (hand && !e.isPrimary) { if (drag && !drag.on) drag = null; return; }             // two fingers: zoom
+    if (e.button || drag || !hand && (flip || fan || !e.target.closest('.sheets'))) return;
+    drag = { id: e.pointerId, x: e.clientX, y: e.clientY, at: e.timeStamp, on: false };
   });
   addEventListener('pointermove', e => {
     if (!drag || e.pointerId !== drag.id || solo || still) return;
     const dx = e.clientX - drag.x;
     if (!drag.on) {
-      if (Math.abs(dx) < 8 || cam < .8) return;
+      if (Math.abs(dx) < 8 || cam < .8 || flip || fan) return;
+      if (hand && (Math.abs(dx) < Math.abs(e.clientY - drag.y) || pos !== cur)) return;
       const f = dx < 0;
-      if (f ? cur === spreads.length - 1 : cur === 0) { drag = null; return; }
+      if (f ? cur === spreads.length - 1 : cur === 0) { if (!hand) drag = null; return; }
       drag.on = true; stage.classList.add('drag'); stage.setPointerCapture(e.pointerId);
       lift(f ? cur : cur - 1, f ? cur + 1 : cur, f ? 1 : -1);
     }
@@ -411,6 +425,11 @@
   function drop(e) {
     if (!drag || e.pointerId !== drag.id) return;
     const d = drag, dx = e.clientX - d.x, up = e.type === 'pointerup'; drag = null;
+    if (hand && !d.on) {
+      const dy = e.clientY - d.y, far = Math.abs(dx) > Math.abs(dy) ? dx : dy;
+      if (up && Math.abs(far) > 36 && !(window.visualViewport && visualViewport.scale > 1.05)) { quiet = e.timeStamp + 80; swipe(far < 0); }
+      return;
+    }
     if (solo) { if (up && Math.abs(dx) > 45 && cam > .5) { quiet = e.timeStamp + 80; go(wanted() + (dx < 0 ? 1 : -1)); } return; }
     if (!d.on) return;
     quiet = e.timeStamp + 80; stage.classList.remove('drag');
@@ -438,7 +457,7 @@
     turn(() => {
       scrollTo(0, y);
       if (to === 'about') return;
-      cam = to === 'home' ? 0 : 1; cur = 0; side = 1; drag = flip = fan = null;                // the book is ready, at its contents
+      cam = to === 'home' ? 0 : 1; cur = pos = 0; side = 1; drag = flip = fan = null;                // the book is ready, at its contents
       leafBox.replaceChildren(); casts.forEach(c => { c.style.opacity = 0; }); show(0, 0); draw();
     }, far);
   }
@@ -485,10 +504,20 @@
     if (inside) {
       cur = s < 0 ? 0 : Math.min(first[s] + more, (first[s + 1] || spreads.length) - 1);
       go(stepOf(cur)); show(cur, cur); side = place(stepOf(cur)).side; draw();
-    }
+    } else pos = 0;
   }
+  /* coming back from About by touch: do not stop halfway between the desk and the book */
+  let rest = 0;
+  addEventListener('scroll', () => {
+    clearTimeout(rest); if (!hand) return;
+    rest = setTimeout(() => {
+      const y = scrollY - journey.offsetTop; if (y <= 1) pos = 0;
+      if (y > 1 && y < Z - 1) scrollTo(0, y > Z / 2 ? spot(0) : journey.offsetTop);
+    }, 160);
+  }, { passive: true });
   addEventListener('resize', () => {
-    if (innerWidth === w0 && Math.abs(innerHeight - h0) < 130 && matchMedia('(pointer: coarse)').matches) return;   // the phone's address bar
+    if (hand && stage.clientWidth === W && stage.clientHeight === H) return;   // only the phone's address bar moved
+    if (innerWidth === w0 && innerHeight === h0) return;
     w0 = innerWidth; h0 = innerHeight; again();
   });
   if (document.fonts) document.fonts.ready.then(again);
